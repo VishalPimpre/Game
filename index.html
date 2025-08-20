@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PoP-Style Platformer (Phaser 3, single file)</title>
+  <!-- Phaser 3 from CDN (no install needed) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.70.0/dist/phaser.js"></script>
+  <style>
+    html, body {
+      margin: 0; padding: 0; background:#111; color:#eee; font-family: system-ui, Arial, sans-serif;
+    }
+    #game-container { display:flex; align-items:center; justify-content:center; height:100vh; }
+    canvas { box-shadow: 0 10px 30px rgba(0,0,0,.6); border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+  <script>
+    const GAME_WIDTH = 960;
+    const GAME_HEIGHT = 540;
+    const WORLD_WIDTH = 2400;
+    const WORLD_HEIGHT = 1080;
+
+    const PLAYER = {
+      width: 24,
+      height: 48,
+      speed: 220,
+      jump: 520,
+      spawn: { x: 120, y: WORLD_HEIGHT - 180 }
+    };
+
+    const ENEMY = {
+      width: 24,
+      height: 40,
+      speed: 100
+    };
+
+    function addDynRect(scene, x, y, w, h, color = 0x00ffcc) {
+      const rect = scene.add.rectangle(x, y, w, h, color).setOrigin(0.5, 0.5);
+      scene.physics.add.existing(rect); // dynamic body
+      rect.body.setCollideWorldBounds(true);
+      return rect;
+    }
+
+    function addStaticRect(scene, x, y, w, h, color = 0x888888) {
+      const rect = scene.add.rectangle(x, y, w, h, color).setOrigin(0.5, 0.5);
+      scene.physics.add.existing(rect, true); // static body
+      return rect;
+    }
+
+    class MainScene extends Phaser.Scene {
+      constructor() { super('MainScene'); }
+
+      create() {
+        this.cameras.main.setBackgroundColor('#1b1e24');
+        this.physics.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+        this.add.rectangle(WORLD_WIDTH/2, WORLD_HEIGHT/2, WORLD_WIDTH, WORLD_HEIGHT, 0x0b0f14).setDepth(-5);
+
+        this.platforms = [];
+        this.platforms.push(addStaticRect(this, WORLD_WIDTH/2, WORLD_HEIGHT - 40, WORLD_WIDTH, 80, 0x2a2f36));
+        this.platforms.push(addStaticRect(this, 420,  WORLD_HEIGHT - 180, 260, 22, 0x3a404a));
+        this.platforms.push(addStaticRect(this, 760,  WORLD_HEIGHT - 270, 220, 22, 0x3a404a));
+        this.platforms.push(addStaticRect(this, 1120, WORLD_HEIGHT - 360, 240, 22, 0x3a404a));
+        this.platforms.push(addStaticRect(this, 1480, WORLD_HEIGHT - 300, 260, 22, 0x3a404a));
+        this.platforms.push(addStaticRect(this, 1800, WORLD_HEIGHT - 220, 220, 22, 0x3a404a));
+        this.platforms.push(addStaticRect(this, 2100, WORLD_HEIGHT - 320, 260, 22, 0x3a404a));
+
+        this.player = addDynRect(this, PLAYER.spawn.x, PLAYER.spawn.y, PLAYER.width, PLAYER.height, 0x00d1ff);
+        this.player.body.setGravityY(900);
+        this.player.body.setMaxVelocity(500, 1000);
+
+        this.enemy = addDynRect(this, 750, WORLD_HEIGHT - 310, ENEMY.width, ENEMY.height, 0xff3ea5);
+        this.enemy.body.setGravityY(900);
+        this.enemy.body.setMaxVelocity(200, 1000);
+        this.enemy.patrol = { minX: 650, maxX: 870, speed: ENEMY.speed };
+        this.enemy.body.setVelocityX(this.enemy.patrol.speed);
+
+        this.platforms.forEach(p => {
+          this.physics.add.collider(this.player, p);
+          this.physics.add.collider(this.enemy, p);
+        });
+
+        this.physics.add.overlap(this.player, this.enemy, () => this.respawnPlayer(), null, this);
+
+        this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+        this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
+        this.cameras.main.setZoom(1.0);
+
+        this.cursors = this.input.keyboard.createCursorKeys();
+        this.keys = this.input.keyboard.addKeys({
+          left: Phaser.Input.Keyboard.KeyCodes.A,
+          right: Phaser.Input.Keyboard.KeyCodes.D,
+          jump: Phaser.Input.Keyboard.KeyCodes.SPACE
+        });
+
+        const help = [
+          'Controls: ←/→ or A/D to move, Space to jump',
+          'Goal: reach the far right. Touching enemy resets you.'
+        ].join('\n');
+        this.uiText = this.add.text(16, 16, help, { fontSize: '14px', fontFamily: 'monospace', lineSpacing: 6, color: '#ffffff' }).setScrollFactor(0);
+
+        this.goal = addStaticRect(this, WORLD_WIDTH - 60, WORLD_HEIGHT - 100, 20, 100, 0x00ff66);
+        this.add.text(WORLD_WIDTH - 120, WORLD_HEIGHT - 160, 'EXIT', { fontFamily:'monospace', fontSize: '16px' }).setOrigin(0, 1);
+        this.physics.add.overlap(this.player, this.goal, () => this.onWin(), null, this);
+
+        this.won = false;
+      }
+
+      respawnPlayer() {
+        this.player.body.stop();
+        this.player.setPosition(PLAYER.spawn.x, PLAYER.spawn.y);
+      }
+
+      onWin() {
+        if (this.won) return;
+        this.won = true;
+        const msg = this.add.text(0, 0, 'You escaped! 🎉', { fontFamily:'monospace', fontSize:'28px', backgroundColor:'#0b0', padding:{x:10,y:6}});
+        msg.setScrollFactor(0);
+        msg.setPosition(GAME_WIDTH/2 - msg.width/2, GAME_HEIGHT/2 - msg.height/2);
+      }
+
+      update() {
+        const body = this.player.body;
+        const enemyBody = this.enemy.body;
+
+        if (!this.won) {
+          let moving = 0;
+          if (this.cursors.left.isDown || this.keys.left.isDown) moving -= 1;
+          if (this.cursors.right.isDown || this.keys.right.isDown) moving += 1;
+
+          body.setVelocityX(moving * PLAYER.speed);
+
+          const onGround = body.blocked.down || body.touching.down;
+          if (Phaser.Input.Keyboard.JustDown(this.keys.jump) && onGround) {
+            body.setVelocityY(-PLAYER.jump);
+          }
+        } else {
+          body.setVelocityX(Phaser.Math.Linear(body.velocity.x, 0, 0.2));
+        }
+
+        if (this.enemy.x <= this.enemy.patrol.minX && enemyBody.velocity.x < 0) {
+          enemyBody.setVelocityX(this.enemy.patrol.speed);
+        } else if (this.enemy.x >= this.enemy.patrol.maxX && enemyBody.velocity.x > 0) {
+          enemyBody.setVelocityX(-this.enemy.patrol.speed);
+        }
+      }
+    }
+
+    const config = {
+      type: Phaser.AUTO,
+      width: GAME_WIDTH,
+      height: GAME_HEIGHT,
+      parent: 'game-container',
+      physics: {
+        default: 'arcade',
+        arcade: {
+          gravity: { y: 0 },
+          debug: false
+        }
+      },
+      scene: [ MainScene ]
+    };
+
+    new Phaser.Game(config);
+  </script>
+</body>
+</html>
